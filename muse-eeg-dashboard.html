@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Muse S — Neural Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --bg:       #080c10;
+    --surface:  #0d1520;
+    --border:   #1a2a3a;
+    --accent:   #00e5ff;
+    --accent2:  #7b2fff;
+    --accent3:  #ff2e6c;
+    --text:     #c8dcea;
+    --muted:    #3a5570;
+    --ch0: #00e5ff;
+    --ch1: #7b2fff;
+    --ch2: #ff2e6c;
+    --ch3: #00ff9d;
+    --ppg: #ff9d00;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    overflow-x: hidden;
+  }
+
+  /* animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: .35;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  body::after {
+    content: '';
+    position: fixed;
+    top: -200px; left: -200px;
+    width: 600px; height: 600px;
+    background: radial-gradient(circle, rgba(0,229,255,.07) 0%, transparent 70%);
+    animation: pulse 8s ease-in-out infinite alternate;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  @keyframes pulse {
+    from { transform: translate(0,0) scale(1); }
+    to   { transform: translate(200px, 300px) scale(1.4); }
+  }
+
+  /* LAYOUT */
+  .wrapper { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    background: rgba(8,12,16,.6);
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+
+  .logo-icon {
+    width: 34px; height: 34px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    position: relative;
+    animation: spin-border 6s linear infinite;
+  }
+
+  @keyframes spin-border {
+    from { box-shadow: 0 0 0 0 rgba(0,229,255,.5); }
+    50%  { box-shadow: 0 0 20px 4px rgba(0,229,255,.2); }
+    to   { box-shadow: 0 0 0 0 rgba(0,229,255,.5); }
+  }
+
+  .logo-inner {
+    width: 12px; height: 12px;
+    background: var(--accent);
+    border-radius: 50%;
+  }
+
+  .logo h1 { font-size: 1.1rem; font-weight: 800; letter-spacing: .08em; color: #fff; }
+  .logo span { font-size: .65rem; font-family: 'Space Mono', monospace; color: var(--muted); letter-spacing: .12em; display: block; margin-top: -2px; }
+
+  .header-status {
+    display: flex; align-items: center; gap: 20px;
+  }
+
+  .status-pill {
+    font-family: 'Space Mono', monospace;
+    font-size: .7rem;
+    padding: 4px 12px;
+    border-radius: 20px;
+    border: 1px solid var(--muted);
+    color: var(--muted);
+    display: flex; align-items: center; gap: 6px;
+    transition: all .3s;
+  }
+
+  .status-pill.connected {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background .3s;
+  }
+
+  .status-pill.connected .status-dot {
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+    animation: blink 2s ease-in-out infinite;
+  }
+
+  @keyframes blink {
+    0%,100% { opacity: 1; }
+    50%      { opacity: .4; }
+  }
+
+  /* CONNECT ZONE */
+  .connect-zone {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    padding: 60px 32px;
+    transition: opacity .4s, transform .4s;
+  }
+
+  .connect-zone.hidden { opacity: 0; pointer-events: none; transform: scale(.97); display: none; }
+
+  .connect-title {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    text-align: center;
+    line-height: 1.1;
+    color: #fff;
+  }
+
+  .connect-title em {
+    font-style: normal;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .connect-sub {
+    font-family: 'Space Mono', monospace;
+    font-size: .8rem;
+    color: var(--muted);
+    text-align: center;
+    max-width: 420px;
+    line-height: 1.7;
+  }
+
+  .btn-connect {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 1rem;
+    letter-spacing: .06em;
+    padding: 14px 40px;
+    background: transparent;
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    border-radius: 4px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: color .2s;
+  }
+
+  .btn-connect::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .2s ease;
+    z-index: -1;
+  }
+
+  .btn-connect:hover { color: var(--bg); }
+  .btn-connect:hover::before { transform: scaleX(1); }
+  .btn-connect:disabled { opacity: .4; cursor: not-allowed; }
+
+  .browser-note {
+    font-family: 'Space Mono', monospace;
+    font-size: .68rem;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 16px;
+    max-width: 400px;
+    text-align: center;
+    line-height: 1.7;
+  }
+
+  .browser-note strong { color: var(--accent); }
+
+  /* DASHBOARD */
+  .dashboard {
+    display: none;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    flex: 1;
+  }
+
+  .dashboard.visible { display: flex; }
+
+  .dash-top {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stat-card {
+    background: var(--surface);
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-label {
+    font-family: 'Space Mono', monospace;
+    font-size: .65rem;
+    color: var(--muted);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .stat-value {
+    font-family: 'Space Mono', monospace;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #fff;
+  }
+
+  .stat-value.ch0 { color: var(--ch0); }
+  .stat-value.ch1 { color: var(--ch1); }
+  .stat-value.ch2 { color: var(--ch2); }
+  .stat-value.ch3 { color: var(--ch3); }
+
+  .stat-unit {
+    font-family: 'Space Mono', monospace;
+    font-size: .65rem;
+    color: var(--muted);
+  }
+
+  /* CHARTS */
+  .charts-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--border);
+    flex: 1;
+  }
+
+  .chart-row {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    background: var(--surface);
+    height: 110px;
+    align-items: stretch;
+  }
+
+  .chart-label {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 16px;
+    border-right: 1px solid var(--border);
+    gap: 3px;
+  }
+
+  .ch-name {
+    font-family: 'Space Mono', monospace;
+    font-size: .75rem;
+    font-weight: 700;
+  }
+
+  .ch-loc {
+    font-family: 'Space Mono', monospace;
+    font-size: .6rem;
+    color: var(--muted);
+  }
+
+  .ch-hz {
+    font-family: 'Space Mono', monospace;
+    font-size: .6rem;
+    color: var(--muted);
+  }
+
+  .chart-wrap {
+    position: relative;
+    height: 110px;
+    padding: 8px 0;
+  }
+
+  /* BOTTOM BAR */
+  .bottom-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 28px;
+    border-top: 1px solid var(--border);
+    background: rgba(8,12,16,.8);
+    backdrop-filter: blur(8px);
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .bottom-info {
+    display: flex; gap: 28px; align-items: center;
+  }
+
+  .info-item {
+    font-family: 'Space Mono', monospace;
+    font-size: .68rem;
+    color: var(--muted);
+    display: flex; gap: 6px; align-items: center;
+  }
+
+  .info-item strong { color: var(--text); }
+
+  .bottom-actions {
+    display: flex; gap: 10px;
+  }
+
+  .btn-action {
+    font-family: 'Space Mono', monospace;
+    font-size: .7rem;
+    padding: 8px 18px;
+    border-radius: 4px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    letter-spacing: .06em;
+    transition: all .2s;
+  }
+
+  .btn-action:hover { border-color: var(--text); color: #fff; }
+
+  .btn-action.primary {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .btn-action.primary:hover { background: var(--accent); color: var(--bg); }
+
+  .btn-action.danger {
+    border-color: var(--accent3);
+    color: var(--accent3);
+  }
+
+  .btn-action.danger:hover { background: var(--accent3); color: #fff; }
+
+  .btn-action:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* PPG ROW */
+  .ppg-row {
+    background: var(--surface);
+    height: 90px;
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    align-items: stretch;
+  }
+
+  /* Recording indicator */
+  .rec-badge {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Space Mono', monospace;
+    font-size: .68rem;
+    color: var(--accent3);
+    letter-spacing: .08em;
+  }
+
+  .rec-badge.active { display: flex; }
+
+  .rec-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent3);
+    animation: blink 1s ease-in-out infinite;
+  }
+
+  /* error toast */
+  .toast {
+    position: fixed;
+    bottom: 24px; left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: #1a0810;
+    border: 1px solid var(--accent3);
+    color: var(--accent3);
+    font-family: 'Space Mono', monospace;
+    font-size: .72rem;
+    padding: 12px 24px;
+    border-radius: 4px;
+    z-index: 999;
+    transition: transform .3s ease;
+    max-width: 90vw;
+    text-align: center;
+  }
+
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 700px) {
+    .dash-top { grid-template-columns: 1fr 1fr; }
+    .bottom-bar { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon"><div class="logo-inner"></div></div>
+      <div>
+        <h1>NEURAL DASHBOARD</h1>
+        <span>MUSE S · ATHENA · EEG STREAM</span>
+      </div>
+    </div>
+    <div class="header-status">
+      <div class="status-pill" id="statusPill">
+        <div class="status-dot"></div>
+        <span id="statusText">DISCONNECTED</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONNECT ZONE -->
+  <div class="connect-zone" id="connectZone">
+    <div class="connect-title">Read your<br/><em>brain waves</em><br/>in real time.</div>
+    <p class="connect-sub">Connect your Muse S Athena via Web Bluetooth to stream raw EEG and PPG data directly into this dashboard — no apps, no middleware.</p>
+    <button class="btn-connect" id="btnConnect" onclick="connectMuse()">⬡ CONNECT MUSE S</button>
+    <div class="browser-note">
+      Requires <strong>Chrome</strong> or <strong>Edge</strong> on desktop or Android.<br/>
+      Safari and iOS do not support Web Bluetooth.
+    </div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div class="dashboard" id="dashboard">
+
+    <!-- STAT CARDS -->
+    <div class="dash-top">
+      <div class="stat-card">
+        <span class="stat-label">TP9 · Left Ear</span>
+        <span class="stat-value ch0" id="val0">—</span>
+        <span class="stat-unit">μV raw</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">AF7 · Left Front</span>
+        <span class="stat-value ch1" id="val1">—</span>
+        <span class="stat-unit">μV raw</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">AF8 · Right Front</span>
+        <span class="stat-value ch2" id="val2">—</span>
+        <span class="stat-unit">μV raw</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">TP10 · Right Ear</span>
+        <span class="stat-value ch3" id="val3">—</span>
+        <span class="stat-unit">μV raw</span>
+      </div>
+    </div>
+
+    <!-- EEG CHARTS -->
+    <div class="charts-section">
+      <div class="chart-row">
+        <div class="chart-label">
+          <span class="ch-name" style="color:var(--ch0)">TP9</span>
+          <span class="ch-loc">Left Ear</span>
+          <span class="ch-hz">256 Hz</span>
+        </div>
+        <div class="chart-wrap"><canvas id="chart0"></canvas></div>
+      </div>
+      <div class="chart-row">
+        <div class="chart-label">
+          <span class="ch-name" style="color:var(--ch1)">AF7</span>
+          <span class="ch-loc">Left Front</span>
+          <span class="ch-hz">256 Hz</span>
+        </div>
+        <div class="chart-wrap"><canvas id="chart1"></canvas></div>
+      </div>
+      <div class="chart-row">
+        <div class="chart-label">
+          <span class="ch-name" style="color:var(--ch2)">AF8</span>
+          <span class="ch-loc">Right Front</span>
+          <span class="ch-hz">256 Hz</span>
+        </div>
+        <div class="chart-wrap"><canvas id="chart2"></canvas></div>
+      </div>
+      <div class="chart-row">
+        <div class="chart-label">
+          <span class="ch-name" style="color:var(--ch3)">TP10</span>
+          <span class="ch-loc">Right Ear</span>
+          <span class="ch-hz">256 Hz</span>
+        </div>
+        <div class="chart-wrap"><canvas id="chart3"></canvas></div>
+      </div>
+
+      <!-- PPG -->
+      <div class="ppg-row">
+        <div class="chart-label">
+          <span class="ch-name" style="color:var(--ppg)">PPG</span>
+          <span class="ch-loc">Optical</span>
+          <span class="ch-hz">64 Hz</span>
+        </div>
+        <div class="chart-wrap"><canvas id="chartPPG"></canvas></div>
+      </div>
+    </div>
+
+    <!-- BOTTOM BAR -->
+    <div class="bottom-bar">
+      <div class="bottom-info">
+        <div class="info-item">SAMPLES <strong id="sampleCount">0</strong></div>
+        <div class="info-item">DURATION <strong id="duration">00:00</strong></div>
+        <div class="info-item">EEG RATE <strong>256 Hz</strong></div>
+        <div class="rec-badge" id="recBadge"><div class="rec-dot"></div>RECORDING</div>
+      </div>
+      <div class="bottom-actions">
+        <button class="btn-action" id="btnRecord" onclick="toggleRecord()">⏺ START REC</button>
+        <button class="btn-action primary" id="btnExport" onclick="exportCSV()" disabled>↓ EXPORT CSV</button>
+        <button class="btn-action danger" onclick="disconnect()">✕ DISCONNECT</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { MuseClient } from 'https://esm.sh/muse-js@3.2.0';
+
+// ─── State ────────────────────────────────────────────────────────────────────
+const WINDOW = 256 * 4; // 4 seconds of EEG at 256Hz
+const PPG_WINDOW = 64 * 4;
+let client = null;
+let isConnected = false;
+let isRecording = false;
+let recordedData = [];
+let sampleCount = 0;
+let sessionStart = null;
+let durationTimer = null;
+let subscriptions = [];
+
+// ─── Chart setup ─────────────────────────────────────────────────────────────
+const CH_COLORS = ['#00e5ff','#7b2fff','#ff2e6c','#00ff9d'];
+const PPG_COLOR = '#ff9d00';
+
+function makeBuffer(size) { return Array(size).fill(0); }
+
+let eegBuffers = [makeBuffer(WINDOW), makeBuffer(WINDOW), makeBuffer(WINDOW), makeBuffer(WINDOW)];
+let ppgBuffer  = makeBuffer(PPG_WINDOW);
+
+function buildChart(id, color, bufSize) {
+  const ctx = document.getElementById(id).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: Array(bufSize).fill(''),
+      datasets: [{
+        data: Array(bufSize).fill(0),
+        borderColor: color,
+        borderWidth: 1.2,
+        pointRadius: 0,
+        tension: 0.1,
+        fill: false,
+      }]
+    },
+    options: {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: {
+        x: { display: false },
+        y: {
+          display: true,
+          ticks: {
+            color: '#3a5570',
+            font: { family: 'Space Mono', size: 9 },
+            maxTicksLimit: 4,
+            callback: v => v.toFixed(0)
+          },
+          grid: { color: 'rgba(26,42,58,.5)' },
+          border: { display: false }
+        }
+      }
+    }
+  });
+}
+
+const charts = [
+  buildChart('chart0', CH_COLORS[0], WINDOW),
+  buildChart('chart1', CH_COLORS[1], WINDOW),
+  buildChart('chart2', CH_COLORS[2], WINDOW),
+  buildChart('chart3', CH_COLORS[3], WINDOW),
+];
+const chartPPG = buildChart('chartPPG', PPG_COLOR, PPG_WINDOW);
+
+// ─── Connect ─────────────────────────────────────────────────────────────────
+async function connectMuse() {
+  if (!navigator.bluetooth) {
+    showToast('Web Bluetooth not available. Use Chrome or Edge on desktop.');
+    return;
+  }
+
+  const btn = document.getElementById('btnConnect');
+  btn.disabled = true;
+  btn.textContent = '⟳ CONNECTING…';
+
+  try {
+    client = new window.MuseClient();
+    client.enablePpg = true;
+
+    await client.connect();
+    await client.start();
+
+    isConnected = true;
+    sessionStart = Date.now();
+
+    document.getElementById('connectZone').classList.add('hidden');
+    document.getElementById('dashboard').classList.add('visible');
+
+    setStatus(true);
+    startDurationTimer();
+    subscribeStreams();
+
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = '⬡ CONNECT MUSE S';
+    showToast('Connection failed: ' + (e.message || e));
+  }
+}
+
+function subscribeStreams() {
+  // EEG
+  const eegSub = client.eegReadings.subscribe(reading => {
+    const ch = reading.electrode; // 0-3
+    if (ch < 0 || ch > 3) return;
+
+    const samples = reading.samples; // array of 12 samples per packet
+    samples.forEach(s => {
+      eegBuffers[ch].push(s);
+      if (eegBuffers[ch].length > WINDOW) eegBuffers[ch].shift();
+    });
+
+    // update last value display
+    const last = samples[samples.length - 1];
+    document.getElementById('val' + ch).textContent = isFinite(last) ? last.toFixed(1) : '—';
+
+    // update chart
+    charts[ch].data.datasets[0].data = [...eegBuffers[ch]];
+    charts[ch].update('none');
+
+    sampleCount += samples.length;
+    document.getElementById('sampleCount').textContent = sampleCount.toLocaleString();
+
+    // record if active
+    if (isRecording) {
+      const ts = Date.now();
+      samples.forEach((s, i) => {
+        recordedData.push({ timestamp: ts - (samples.length - 1 - i) * (1000/256), type: 'EEG', channel: 'CH' + ch, electrode: ['TP9','AF7','AF8','TP10'][ch], value: s });
+      });
+    }
+  });
+  subscriptions.push(eegSub);
+
+  // PPG
+  const ppgSub = client.ppgReadings.subscribe(reading => {
+    const samples = reading.samples;
+    samples.forEach(s => {
+      ppgBuffer.push(s);
+      if (ppgBuffer.length > PPG_WINDOW) ppgBuffer.shift();
+    });
+    chartPPG.data.datasets[0].data = [...ppgBuffer];
+    chartPPG.update('none');
+
+    if (isRecording) {
+      const ts = Date.now();
+      samples.forEach((s, i) => {
+        recordedData.push({ timestamp: ts - (samples.length - 1 - i) * (1000/64), type: 'PPG', channel: 'PPG', electrode: 'PPG', value: s });
+      });
+    }
+  });
+  subscriptions.push(ppgSub);
+}
+
+// ─── Record / Export ─────────────────────────────────────────────────────────
+function toggleRecord() {
+  const btn = document.getElementById('btnRecord');
+  const badge = document.getElementById('recBadge');
+  const exportBtn = document.getElementById('btnExport');
+
+  isRecording = !isRecording;
+
+  if (isRecording) {
+    recordedData = [];
+    btn.textContent = '⏹ STOP REC';
+    btn.classList.add('danger');
+    badge.classList.add('active');
+    exportBtn.disabled = true;
+  } else {
+    btn.textContent = '⏺ START REC';
+    btn.classList.remove('danger');
+    badge.classList.remove('active');
+    exportBtn.disabled = recordedData.length === 0;
+    if (recordedData.length > 0) showToast(`Recorded ${recordedData.length.toLocaleString()} samples. Ready to export.`);
+  }
+}
+
+function exportCSV() {
+  if (!recordedData.length) return;
+
+  const header = 'timestamp_ms,type,channel,electrode,value_uV\n';
+  const rows = recordedData.map(r =>
+    `${r.timestamp},${r.type},${r.channel},${r.electrode},${r.value.toFixed(4)}`
+  ).join('\n');
+
+  const blob = new Blob([header + rows], { type: 'text/csv' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  const dt   = new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
+  a.href     = url;
+  a.download = `muse-eeg-${dt}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast(`Exported ${recordedData.length.toLocaleString()} rows to CSV.`);
+}
+
+// ─── Disconnect ───────────────────────────────────────────────────────────────
+async function disconnect() {
+  if (durationTimer) clearInterval(durationTimer);
+  subscriptions.forEach(s => { try { s.unsubscribe(); } catch(e){} });
+  subscriptions = [];
+
+  if (client) {
+    try { await client.disconnect(); } catch(e){}
+    client = null;
+  }
+
+  isConnected = false;
+  isRecording = false;
+
+  setStatus(false);
+
+  document.getElementById('dashboard').classList.remove('visible');
+  document.getElementById('connectZone').classList.remove('hidden');
+  document.getElementById('btnConnect').disabled = false;
+  document.getElementById('btnConnect').textContent = '⬡ CONNECT MUSE S';
+  document.getElementById('recBadge').classList.remove('active');
+  document.getElementById('btnRecord').textContent = '⏺ START REC';
+  document.getElementById('btnRecord').classList.remove('danger');
+
+  // reset buffers
+  for (let i=0; i<4; i++) {
+    eegBuffers[i] = makeBuffer(WINDOW);
+    charts[i].data.datasets[0].data = [...eegBuffers[i]];
+    charts[i].update('none');
+    document.getElementById('val'+i).textContent = '—';
+  }
+  ppgBuffer.splice(0, ppgBuffer.length, ...makeBuffer(PPG_WINDOW));
+  chartPPG.data.datasets[0].data = [...ppgBuffer];
+  chartPPG.update('none');
+  sampleCount = 0;
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function setStatus(connected) {
+  const pill = document.getElementById('statusPill');
+  const text = document.getElementById('statusText');
+  if (connected) {
+    pill.classList.add('connected');
+    text.textContent = 'CONNECTED';
+  } else {
+    pill.classList.remove('connected');
+    text.textContent = 'DISCONNECTED';
+  }
+}
+
+function startDurationTimer() {
+  if (durationTimer) clearInterval(durationTimer);
+  durationTimer = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - sessionStart) / 1000);
+    const m = String(Math.floor(elapsed/60)).padStart(2,'0');
+    const s = String(elapsed % 60).padStart(2,'0');
+    document.getElementById('duration').textContent = `${m}:${s}`;
+  }, 1000);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
+}
+
+// Expose to window for onclick handlers
+window.connectMuse   = connectMuse;
+window.toggleRecord  = toggleRecord;
+window.exportCSV     = exportCSV;
+window.disconnect    = disconnect;
+</script>
+</body>
+</html>
