@@ -572,7 +572,7 @@
 <div class="toast" id="toast"></div>
 
 <script type="module">
-import { MuseClient } from 'https://esm.sh/muse-js@3.2.0';
+import { MuseAthenaClient } from 'https://esm.sh/muse-jsx@0.1.1';
 
 // ─── State ────────────────────────────────────────────────────────────────────
 const WINDOW = 256 * 4; // 4 seconds of EEG at 256Hz
@@ -653,11 +653,10 @@ async function connectMuse() {
   btn.textContent = '⟳ CONNECTING…';
 
   try {
-    client = new window.MuseClient();
-    client.enablePpg = true;
+    client = new MuseAthenaClient();
 
     await client.connect();
-    await client.start();
+    await client.start('p21');
 
     isConnected = true;
     sessionStart = Date.now();
@@ -677,12 +676,12 @@ async function connectMuse() {
 }
 
 function subscribeStreams() {
-  // EEG
+  // EEG — channels 0-3 are TP9, AF7, AF8, TP10
   const eegSub = client.eegReadings.subscribe(reading => {
-    const ch = reading.electrode; // 0-3
+    const ch = reading.electrode; // Athena provides up to 8 channels; show only 0-3
     if (ch < 0 || ch > 3) return;
 
-    const samples = reading.samples; // array of 12 samples per packet
+    const samples = reading.samples; // array of samples per packet
     samples.forEach(s => {
       eegBuffers[ch].push(s);
       if (eegBuffers[ch].length > WINDOW) eegBuffers[ch].shift();
@@ -709,24 +708,27 @@ function subscribeStreams() {
   });
   subscriptions.push(eegSub);
 
-  // PPG
-  const ppgSub = client.ppgReadings.subscribe(reading => {
-    const samples = reading.samples;
-    samples.forEach(s => {
-      ppgBuffer.push(s);
-      if (ppgBuffer.length > PPG_WINDOW) ppgBuffer.shift();
-    });
-    chartPPG.data.datasets[0].data = [...ppgBuffer];
-    chartPPG.update('none');
-
-    if (isRecording) {
-      const ts = Date.now();
-      samples.forEach((s, i) => {
-        recordedData.push({ timestamp: ts - (samples.length - 1 - i) * (1000/64), type: 'PPG', channel: 'PPG', electrode: 'PPG', value: s });
+  // PPG / Optical — Athena uses opticalReadings; subscribe to channel 1 (infrared)
+  if (client.opticalReadings) {
+    const ppgSub = client.opticalReadings.subscribe(reading => {
+      if (reading.opticalChannel !== 1) return; // infrared channel only
+      const samples = reading.samples;
+      samples.forEach(s => {
+        ppgBuffer.push(s);
+        if (ppgBuffer.length > PPG_WINDOW) ppgBuffer.shift();
       });
-    }
-  });
-  subscriptions.push(ppgSub);
+      chartPPG.data.datasets[0].data = [...ppgBuffer];
+      chartPPG.update('none');
+
+      if (isRecording) {
+        const ts = Date.now();
+        samples.forEach((s, i) => {
+          recordedData.push({ timestamp: ts - (samples.length - 1 - i) * (1000/64), type: 'PPG', channel: 'PPG', electrode: 'PPG', value: s });
+        });
+      }
+    });
+    subscriptions.push(ppgSub);
+  }
 }
 
 // ─── Record / Export ─────────────────────────────────────────────────────────
@@ -778,7 +780,11 @@ async function disconnect() {
   subscriptions = [];
 
   if (client) {
-    try { await client.disconnect(); } catch(e){}
+    try {
+      if (typeof client.disconnect === 'function') {
+        client.disconnect();
+      }
+    } catch(e){}
     client = null;
   }
 
